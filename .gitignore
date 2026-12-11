@@ -1,0 +1,45 @@
+# Dependencies
+**/node_modules/
+.pnp
+.pnp.*
+
+# Environment & secrets (keep .env.example)
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+
+# Build output
+backend/.next/
+backend/out/
+backend/build/
+mobile/.expo/
+mobile/dist/
+mobile/web-build/
+mobile/ios/
+mobile/android/
+**/*.tsbuildinfo
+backend/next-env.d.ts
+mobile/expo-env.d.ts
+
+# Uploaded photos (keep directory marker)
+backend/storage/uploads/*
+!backend/storage/uploads/.gitkeep
+
+# Logs & temporary files
+*.log
+*.tmp
+coverage/
+
+# Local backups
+backups/
+*.sql.bak
+
+# OS / editor
+.DS_Store
+Thumbs.db

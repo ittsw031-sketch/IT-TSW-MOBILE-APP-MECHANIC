@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "name": "TSW MECHANIC APP",
+    "slug": "tsw-mechanic-app",
+    "scheme": "tswmechanic",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "TSW MECHANIC APP memerlukan akses kamera untuk mengambil foto Before dan After.",
+          "photosPermission": "TSW MECHANIC APP memerlukan akses galeri untuk mengunggah foto laporan bila diizinkan Admin.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "TSW MECHANIC APP menggunakan lokasi Anda saat mengirim laporan kerja."
+        }
+      ],
+      "expo-sharing",
+      "@react-native-community/datetimepicker"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
