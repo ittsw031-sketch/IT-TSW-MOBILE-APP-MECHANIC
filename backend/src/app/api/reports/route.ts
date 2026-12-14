@@ -3,6 +3,10 @@ import { db } from "@/db";
 import { divisions, machines, users, workReports } from "@/db/schema";
 import { requireAuth, type AuthUser } from "@/lib/auth";
 import { ApiError, apiRoute, apiSuccess, preflight } from "@/lib/http";
+import {
+  markScanUsed,
+  requireUsableScan,
+} from "@/lib/machine-scans";
 import { parseReportForm, readReportForm } from "@/lib/report-form";
 import {
   computeDurationSeconds,
@@ -122,6 +126,33 @@ export const POST = apiRoute(async (request) => {
 
   await ensureMachineExists(machineId);
 
+  // Scan QR wajib, kecuali akun diberi ACC Admin (`allow_direct_report`).
+  let scanId: number | null = null;
+  let scanSource: "scan" | "admin_override" | "legacy" = "legacy";
+
+  if (parsed.scanId !== undefined) {
+    const scan = await requireUsableScan(parsed.scanId, user.id);
+
+    if (scan.machineId !== machineId) {
+      throw new ApiError(
+        400,
+        "SCAN_MACHINE_MISMATCH",
+        "Mesin pada sesi scan berbeda dengan mesin yang dipilih.",
+      );
+    }
+
+    scanId = scan.id;
+    scanSource = "scan";
+  } else if (user.role === "admin" || user.allowDirectReport) {
+    scanSource = "admin_override";
+  } else {
+    throw new ApiError(
+      403,
+      "SCAN_REQUIRED",
+      "Pindai QR mesin terlebih dahulu, atau minta Admin memberikan izin laporan langsung.",
+    );
+  }
+
   if (parsed.finishTime && !parsed.startTime) {
     throw new ApiError(
       400,
@@ -205,6 +236,8 @@ export const POST = apiRoute(async (request) => {
         nomorKaryawan: user.nomorKaryawan,
         divisionId: user.divisionId,
         machineId,
+        scanId,
+        scanSource,
         namaPelapor,
         kerusakan,
         keteranganTambahan: parsed.keteranganTambahan ?? null,
@@ -219,6 +252,10 @@ export const POST = apiRoute(async (request) => {
         status,
       })
       .$returningId();
+
+    if (scanId !== null) {
+      await markScanUsed(scanId);
+    }
 
     const created = await findReportById(inserted.id, request);
 

@@ -13,29 +13,20 @@ type RouteContext = {
 };
 
 /**
- * Menyajikan foto laporan dari `backend/storage/uploads`.
- * URL tetap memerlukan JWT; mekanik hanya boleh membuka foto miliknya sendiri,
- * sedangkan admin boleh membuka semua foto.
+ * Menyajikan file upload (`reports/*` dan `machines/*`).
+ * Semua pengguna yang sudah login boleh membuka foto laporan maupun foto mesin;
+ * visibilitas data JSON laporan tetap diatur di endpoint laporan.
  */
 export const GET = apiRoute(async (request, context: RouteContext) => {
-  const user = await requireAuth(request);
+  await requireAuth(request);
   const { path: segments } = await context.params;
-
-  if (segments.length < 2 || segments[0] !== "reports") {
-    throw new ApiError(404, "FILE_NOT_FOUND", "File tidak ditemukan.");
-  }
-
-  const ownerId = Number(segments[1]);
+  const bucket = segments[0];
 
   if (
-    user.role !== "admin" &&
-    (!Number.isSafeInteger(ownerId) || ownerId !== user.id)
+    segments.length < 2 ||
+    (bucket !== "reports" && bucket !== "machines")
   ) {
-    throw new ApiError(
-      403,
-      "FORBIDDEN",
-      "Anda tidak memiliki hak akses untuk membuka file ini.",
-    );
+    throw new ApiError(404, "FILE_NOT_FOUND", "File tidak ditemukan.");
   }
 
   const absolutePath = resolveStoredFilePath(segments);

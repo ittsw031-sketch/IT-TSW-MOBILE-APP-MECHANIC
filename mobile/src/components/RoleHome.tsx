@@ -45,8 +45,26 @@ const ADMIN_MODULES: ModuleItem[] = [
   {
     icon: "construct-outline",
     title: "Master Mesin",
-    description: "Kelola daftar mesin, divisi, dan statusnya.",
+    description: "Kelola unit, tipe, posisi, foto, dan QR mesin.",
     href: "/admin/mesin",
+  },
+  {
+    icon: "cloud-upload-outline",
+    title: "Import Excel Mesin",
+    description: "Pratinjau baris Excel lalu buat unit massal.",
+    href: "/admin/mesin/import",
+  },
+  {
+    icon: "pricetags-outline",
+    title: "Tipe & Posisi Mesin",
+    description: "Atur kode tipe dan posisi untuk label QR.",
+    href: "/admin/mesin/tipe",
+  },
+  {
+    icon: "print-outline",
+    title: "Cetak Label QR",
+    description: "Buka halaman label siap cetak di browser.",
+    href: "/admin/mesin/label",
   },
   {
     icon: "map-outline",
@@ -69,6 +87,12 @@ const ADMIN_MODULES: ModuleItem[] = [
 ];
 
 const MEKANIK_MODULES: ModuleItem[] = [
+  {
+    icon: "qr-code-outline",
+    title: "Scan QR Mesin",
+    description: "Pindai label mesin untuk membuka laporan kerja.",
+    href: "/mekanik/scan",
+  },
   {
     icon: "create-outline",
     title: "Laporan Kerja",
@@ -278,6 +302,11 @@ export function RoleHome({ variant }: RoleHomeProps) {
           icon="location-outline"
           label="Tracking lokasi"
           allowed={user.allowLocationTracking}
+        />
+        <PermissionChip
+          icon="shield-checkmark-outline"
+          label="Laporan tanpa scan"
+          allowed={user.allowDirectReport}
         />
       </View>
 

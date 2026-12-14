@@ -77,6 +77,7 @@ export function UserForm({ userId }: UserFormProps) {
   const [divisionChoice, setDivisionChoice] = useState(0);
   const [allowGalleryUpload, setAllowGalleryUpload] = useState(false);
   const [allowLocationTracking, setAllowLocationTracking] = useState(true);
+  const [allowDirectReport, setAllowDirectReport] = useState(false);
   const [isActive, setIsActive] = useState(true);
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -127,6 +128,7 @@ export function UserForm({ userId }: UserFormProps) {
           setDivisionChoice(found.divisionId ?? 0);
           setAllowGalleryUpload(found.allowGalleryUpload);
           setAllowLocationTracking(found.allowLocationTracking);
+          setAllowDirectReport(found.allowDirectReport);
           setIsActive(found.isActive);
         }
       } catch (caught) {
@@ -236,6 +238,7 @@ export function UserForm({ userId }: UserFormProps) {
           divisionId: divisionChoice === 0 ? null : divisionChoice,
           allowGalleryUpload,
           allowLocationTracking,
+          allowDirectReport,
           isActive,
         });
 
@@ -251,6 +254,7 @@ export function UserForm({ userId }: UserFormProps) {
           divisionId: divisionChoice === 0 ? null : divisionChoice,
           allowGalleryUpload,
           allowLocationTracking,
+          allowDirectReport,
           isActive,
         });
 
@@ -518,6 +522,13 @@ export function UserForm({ userId }: UserFormProps) {
             description="Koordinat disertakan saat mekanik mengirim laporan."
             value={allowLocationTracking}
             onValueChange={setAllowLocationTracking}
+          />
+          <View style={styles.divider} />
+          <SwitchField
+            label="Izinkan laporan tanpa scan QR"
+            description="ACC khusus: mekanik boleh membuat laporan langsung tanpa memindai QR mesin. Laporan ditandai sebagai override admin."
+            value={allowDirectReport}
+            onValueChange={setAllowDirectReport}
           />
         </Card>
 

@@ -21,6 +21,7 @@ export type AuthUser = {
   division: AuthDivision | null;
   allowGalleryUpload: boolean;
   allowLocationTracking: boolean;
+  allowDirectReport: boolean;
 };
 
 /** Payload login yang diterima backend. */

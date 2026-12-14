@@ -159,6 +159,50 @@ export async function saveReportPhoto(params: {
   };
 }
 
+export async function saveMachinePhoto(params: {
+  file: File;
+  machineId: number;
+}): Promise<{ relativePath: string; publicPath: string }> {
+  const { file, machineId } = params;
+
+  if (file.size === 0) {
+    throw new ApiError(400, "INVALID_PHOTO", "File foto kosong.");
+  }
+
+  if (file.size > MAX_PHOTO_SIZE) {
+    throw new ApiError(
+      400,
+      "PHOTO_TOO_LARGE",
+      "Ukuran foto mesin maksimal 10 MB.",
+    );
+  }
+
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const imageType = detectImageType(buffer);
+
+  if (!imageType) {
+    throw new ApiError(
+      400,
+      "INVALID_PHOTO_TYPE",
+      "Foto harus berformat JPEG, PNG, atau WebP.",
+    );
+  }
+
+  const fileName = `machine-${machineId}-${Date.now().toString(36)}.${
+    imageType.extension
+  }`;
+  const relativePath = path.join("machines", String(machineId), fileName);
+  const absolutePath = resolveWithinUploadRoot(relativePath);
+
+  await mkdir(path.dirname(absolutePath), { recursive: true });
+  await writeFile(absolutePath, buffer, { flag: "wx" });
+
+  return {
+    relativePath,
+    publicPath: toPublicFilePath(relativePath),
+  };
+}
+
 function relativePathFromPublicPath(value: string | null): string | null {
   if (!value) {
     return null;

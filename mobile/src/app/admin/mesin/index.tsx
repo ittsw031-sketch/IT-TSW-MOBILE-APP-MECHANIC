@@ -1,9 +1,11 @@
+import { Ionicons } from "@expo/vector-icons";
+import { FlashList } from "@shopify/flash-list";
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  FlatList,
+  Pressable,
   RefreshControl,
   StyleSheet,
   View,
@@ -20,10 +22,13 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Screen } from "@/components/ui/Screen";
 import { TextField } from "@/components/ui/TextField";
-import { colors, spacing } from "@/theme";
+import { colors, radius, spacing } from "@/theme";
+import type { IoniconName } from "@/types/icon";
 import type { Machine } from "@/types/report";
 
-type LoadMode = "initial" | "refresh" | "silent";
+const PAGE_SIZE = 25;
+
+type LoadMode = "initial" | "refresh" | "silent" | "search";
 
 function deleteErrorMessage(error: unknown): string {
   if (!(error instanceof ApiError)) {
@@ -46,10 +51,19 @@ export default function MesinScreen() {
   const [machines, setMachines] = useState<Machine[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [debounced, setDebounced] = useState("");
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const requestRef = useRef(0);
   const hasLoadedRef = useRef(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(search.trim()), 350);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const load = useCallback(
     async (mode: LoadMode) => {
@@ -59,6 +73,9 @@ export default function MesinScreen() {
         setRefreshing(false);
         return;
       }
+
+      const requestId = requestRef.current + 1;
+      requestRef.current = requestId;
 
       if (mode === "initial") {
         setLoading(true);
@@ -71,20 +88,37 @@ export default function MesinScreen() {
       setError(null);
 
       try {
-        setMachines(await fetchMachines(token));
+        const list = await fetchMachines(token, {
+          search: debounced,
+          limit: PAGE_SIZE,
+          offset: 0,
+        });
+
+        if (requestRef.current !== requestId) {
+          return;
+        }
+
+        setMachines(list);
+        setHasMore(list.length === PAGE_SIZE);
       } catch (caught) {
+        if (requestRef.current !== requestId) {
+          return;
+        }
+
         setError(
           caught instanceof ApiError
             ? caught.message
             : "Daftar mesin gagal dimuat. Periksa koneksi lalu coba lagi.",
         );
       } finally {
-        hasLoadedRef.current = true;
-        setLoading(false);
-        setRefreshing(false);
+        if (requestRef.current === requestId) {
+          hasLoadedRef.current = true;
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [token],
+    [debounced, token],
   );
 
   useFocusEffect(
@@ -92,6 +126,31 @@ export default function MesinScreen() {
       void load(hasLoadedRef.current ? "silent" : "initial");
     }, [load]),
   );
+
+  const loadMore = () => {
+    if (!token || loading || loadingMore || !hasMore) {
+      return;
+    }
+
+    setLoadingMore(true);
+
+    void fetchMachines(token, {
+      search: debounced,
+      limit: PAGE_SIZE,
+      offset: machines.length,
+    })
+      .then((list) => {
+        setMachines((current) => {
+          const seen = new Set(current.map((item) => item.id));
+          return [...current, ...list.filter((item) => !seen.has(item.id))];
+        });
+        setHasMore(list.length === PAGE_SIZE);
+      })
+      .catch(() => {
+        setHasMore(false);
+      })
+      .finally(() => setLoadingMore(false));
+  };
 
   const goBack = () => {
     if (router.canGoBack()) {
@@ -101,22 +160,12 @@ export default function MesinScreen() {
     }
   };
 
-  const query = search.trim().toLowerCase();
-  const filteredMachines = query
-    ? machines.filter((machine) =>
-        [
-          machine.namaMesin,
-          machine.kodeMesin,
-          machine.merkTipe ?? "",
-          machine.division?.namaDivisi ?? "",
-        ].some((value) => value.toLowerCase().includes(query)),
-      )
-    : machines;
-
   const confirmDelete = (machine: Machine) => {
     Alert.alert(
       "Hapus mesin?",
-      `${machine.namaMesin} (${machine.kodeMesin}) akan dihapus permanen. Mesin yang sudah dipakai pada laporan kerja tidak dapat dihapus.`,
+      `${machine.machineType?.namaType ?? machine.namaMesin} (${
+        machine.barcodeCode ?? machine.kodeMesin
+      }) akan dihapus permanen. Mesin yang sudah dipakai pada laporan kerja tidak dapat dihapus.`,
       [
         { text: "Batal", style: "cancel" },
         {
@@ -142,7 +191,7 @@ export default function MesinScreen() {
       setMachines((current) =>
         current.filter((item) => item.id !== machine.id),
       );
-      Alert.alert("Mesin dihapus", `${machine.namaMesin} telah dihapus.`);
+      Alert.alert("Mesin dihapus", "Unit mesin telah dihapus.");
     } catch (caught) {
       Alert.alert("Tidak dapat menghapus", deleteErrorMessage(caught));
     } finally {
@@ -155,21 +204,54 @@ export default function MesinScreen() {
       <View style={styles.header}>
         <PageHeader
           title="Master Mesin"
-          subtitle={`${machines.length} mesin terdaftar`}
+          subtitle={`${machines.length} unit dimuat${
+            debounced ? ` • pencarian "${debounced}"` : ""
+          }`}
           onBack={goBack}
         />
-        <Button
-          label="Tambah Mesin"
-          icon="add"
-          onPress={() => router.push("/admin/mesin/baru")}
-          style={styles.addButton}
-        />
+
+        <View style={styles.actions}>
+          <Button
+            label="Tambah"
+            icon="add"
+            fullWidth={false}
+            onPress={() => router.push("/admin/mesin/baru")}
+            style={styles.flex}
+          />
+          <Button
+            label="Bulk Unit"
+            icon="layers-outline"
+            variant="secondary"
+            fullWidth={false}
+            onPress={() => router.push("/admin/mesin/bulk")}
+            style={styles.flex}
+          />
+        </View>
+
+        <View style={styles.actions}>
+          <QuickAction
+            icon="cloud-upload-outline"
+            label="Import"
+            onPress={() => router.push("/admin/mesin/import")}
+          />
+          <QuickAction
+            icon="pricetags-outline"
+            label="Tipe & Posisi"
+            onPress={() => router.push("/admin/mesin/tipe")}
+          />
+          <QuickAction
+            icon="print-outline"
+            label="Label QR"
+            onPress={() => router.push("/admin/mesin/label")}
+          />
+        </View>
+
         <TextField
           label="Cari"
           icon="search-outline"
           value={search}
           onChangeText={setSearch}
-          placeholder="Nama, kode, merk, atau divisi"
+          placeholder="Tipe, posisi, kode QR, atau merk"
           autoCapitalize="none"
           style={styles.search}
         />
@@ -197,9 +279,9 @@ export default function MesinScreen() {
           </AppText>
         </View>
       ) : error && machines.length === 0 ? null : (
-        <FlatList
+        <FlashList
           style={styles.flex}
-          data={filteredMachines}
+          data={machines}
           keyExtractor={(item) => String(item.id)}
           renderItem={({ item }) => (
             <MachineCard
@@ -214,10 +296,9 @@ export default function MesinScreen() {
               onDelete={() => confirmDelete(item)}
             />
           )}
-          contentContainerStyle={[
-            styles.list,
-            filteredMachines.length === 0 && styles.listEmpty,
-          ]}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.4}
+          contentContainerStyle={styles.list}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -228,24 +309,35 @@ export default function MesinScreen() {
               tintColor={colors.primary}
             />
           }
+          ListFooterComponent={
+            loadingMore ? (
+              <ActivityIndicator
+                size="small"
+                color={colors.primary}
+                style={styles.footer}
+              />
+            ) : null
+          }
           ListEmptyComponent={
-            <EmptyState
-              icon={query ? "search-outline" : "construct-outline"}
-              title={query ? "Mesin tidak ditemukan" : "Belum ada mesin"}
-              description={
-                query
-                  ? "Coba kata kunci lain atau hapus filter pencarian."
-                  : "Tambahkan mesin agar mekanik dapat memilihnya pada laporan kerja."
-              }
-              actionLabel={query ? "Hapus Pencarian" : "Tambah Mesin"}
-              onAction={() => {
-                if (query) {
-                  setSearch("");
-                } else {
-                  router.push("/admin/mesin/baru");
+            <View style={styles.listEmpty}>
+              <EmptyState
+                icon={debounced ? "search-outline" : "construct-outline"}
+                title={debounced ? "Mesin tidak ditemukan" : "Belum ada mesin"}
+                description={
+                  debounced
+                    ? "Coba kata kunci lain atau hapus filter pencarian."
+                    : "Tambahkan mesin manual, tambah unit massal, atau import dari Excel."
                 }
-              }}
-            />
+                actionLabel={debounced ? "Hapus Pencarian" : "Import Excel"}
+                onAction={() => {
+                  if (debounced) {
+                    setSearch("");
+                  } else {
+                    router.push("/admin/mesin/import");
+                  }
+                }}
+              />
+            </View>
           }
         />
       )}
@@ -253,13 +345,56 @@ export default function MesinScreen() {
   );
 }
 
+function QuickAction({
+  icon,
+  label,
+  onPress,
+}: {
+  icon: IoniconName;
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.quick, pressed && styles.pressed]}
+    >
+      <Ionicons name={icon} size={18} color={colors.primary} />
+      <AppText variant="caption" color={colors.primary} numberOfLines={1}>
+        {label}
+      </AppText>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   header: {
     paddingHorizontal: spacing.xl,
     paddingTop: spacing.sm,
   },
-  addButton: {
+  actions: {
+    flexDirection: "row",
+    gap: spacing.sm,
     marginTop: spacing.md,
+  },
+  quick: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.xs + 2,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.xs,
+    borderRadius: radius.md,
+    backgroundColor: colors.primarySoft,
+  },
+  pressed: {
+    opacity: 0.7,
   },
   search: {
     marginTop: spacing.md,
@@ -275,16 +410,17 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: spacing.sm,
   },
-  flex: {
-    flex: 1,
-  },
   list: {
     paddingHorizontal: spacing.xl,
     paddingTop: spacing.md,
     paddingBottom: spacing.xxxl,
   },
   listEmpty: {
-    flexGrow: 1,
+    flex: 1,
     justifyContent: "center",
+    paddingVertical: spacing.xxxl,
+  },
+  footer: {
+    paddingVertical: spacing.lg,
   },
 });

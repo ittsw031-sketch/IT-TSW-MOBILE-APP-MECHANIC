@@ -8,6 +8,7 @@ import {
   mysqlTable,
   text,
   timestamp,
+  uniqueIndex,
   varchar,
 } from "drizzle-orm/mysql-core";
 
@@ -40,6 +41,11 @@ export const users = mysqlTable(
     allowLocationTracking: boolean("allow_location_tracking")
       .notNull()
       .default(true),
+    /**
+     * ACC Admin: mekanik boleh membuat laporan kerja tanpa memindai QR mesin.
+     * Setiap laporan tanpa scan dicatat sebagai `admin_override`.
+     */
+    allowDirectReport: boolean("allow_direct_report").notNull().default(false),
     lastLatitude: varchar("last_latitude", { length: 50 }),
     lastLongitude: varchar("last_longitude", { length: 50 }),
     lastLocationAt: datetime("last_location_at"),
@@ -47,6 +53,24 @@ export const users = mysqlTable(
   },
   (table) => [index("idx_users_division").on(table.divisionId)],
 );
+
+/** Master tipe mesin, mis. `SCREW COMPRESSOR` dengan kode unik `SC`. */
+export const machineTypes = mysqlTable("machine_types", {
+  id: int("id").autoincrement().primaryKey(),
+  kodeType: varchar("kode_type", { length: 16 }).notNull().unique(),
+  namaType: varchar("nama_type", { length: 160 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow(),
+});
+
+/** Master posisi/area mesin, mis. `LINE 1` dengan kode unik `L1`. */
+export const machinePositions = mysqlTable("machine_positions", {
+  id: int("id").autoincrement().primaryKey(),
+  kodePosition: varchar("kode_position", { length: 16 }).notNull().unique(),
+  namaPosition: varchar("nama_position", { length: 120 }).notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow(),
+});
 
 export const machines = mysqlTable(
   "machines",
@@ -61,9 +85,58 @@ export const machines = mysqlTable(
     status: mysqlEnum("status", ["normal", "rusak", "maintenance"])
       .notNull()
       .default("normal"),
+    /** Relasi ke master tipe; `null` untuk mesin lama sebelum fitur QR. */
+    machineTypeId: int("machine_type_id").references(() => machineTypes.id, {
+      onDelete: "set null",
+    }),
+    positionId: int("position_id").references(() => machinePositions.id, {
+      onDelete: "set null",
+    }),
+    /** Nomor unit mesin dalam satu tipe + posisi, mis. 1 untuk `...-001`. */
+    noMesin: int("no_mesin"),
+    /** Kode QR statis `TYPE-POS-NO` (huruf besar). */
+    barcodeCode: varchar("barcode_code", { length: 64 }).unique(),
+    /** Path publik foto mesin, mis. `/api/files/machines/12/...jpg`. */
+    photoPath: varchar("photo_path", { length: 255 }),
     updatedAt: timestamp("updated_at").defaultNow().onUpdateNow(),
   },
-  (table) => [index("idx_machines_division").on(table.divisionId)],
+  (table) => [
+    index("idx_machines_division").on(table.divisionId),
+    index("idx_machines_type").on(table.machineTypeId),
+    index("idx_machines_position").on(table.positionId),
+    uniqueIndex("uq_machines_unit").on(
+      table.machineTypeId,
+      table.positionId,
+      table.noMesin,
+    ),
+  ],
+);
+
+/**
+ * Sesi scan QR. Berlaku 30 menit dan sekali pakai; `used_at` diisi saat
+ * laporan kerja berhasil dikirim.
+ */
+export const machineScans = mysqlTable(
+  "machine_scans",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: int("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    machineId: int("machine_id")
+      .notNull()
+      .references(() => machines.id, { onDelete: "cascade" }),
+    scannedCode: varchar("scanned_code", { length: 64 }).notNull(),
+    scannedAt: datetime("scanned_at").notNull(),
+    expiresAt: datetime("expires_at").notNull(),
+    usedAt: datetime("used_at"),
+    cancelledAt: datetime("cancelled_at"),
+  },
+  (table) => [
+    index("idx_scans_user").on(table.userId),
+    index("idx_scans_machine").on(table.machineId),
+    index("idx_scans_expires").on(table.expiresAt),
+  ],
 );
 
 export const workReports = mysqlTable(
@@ -80,6 +153,13 @@ export const workReports = mysqlTable(
     machineId: int("machine_id")
       .notNull()
       .references(() => machines.id, { onDelete: "restrict" }),
+    /** Sesi scan yang dipakai; `null` untuk laporan lama / ACC Admin. */
+    scanId: int("scan_id").references(() => machineScans.id, {
+      onDelete: "set null",
+    }),
+    scanSource: mysqlEnum("scan_source", ["scan", "admin_override", "legacy"])
+      .notNull()
+      .default("legacy"),
     namaPelapor: varchar("nama_pelapor", { length: 100 }).notNull(),
     kerusakan: text("kerusakan").notNull(),
     keteranganTambahan: text("keterangan_tambahan"),
@@ -118,14 +198,46 @@ export const usersRelations = relations(users, ({ one, many }) => ({
     references: [divisions.id],
   }),
   workReports: many(workReports),
+  scans: many(machineScans),
 }));
+
+export const machineTypesRelations = relations(machineTypes, ({ many }) => ({
+  machines: many(machines),
+}));
+
+export const machinePositionsRelations = relations(
+  machinePositions,
+  ({ many }) => ({
+    machines: many(machines),
+  }),
+);
 
 export const machinesRelations = relations(machines, ({ one, many }) => ({
   division: one(divisions, {
     fields: [machines.divisionId],
     references: [divisions.id],
   }),
+  machineType: one(machineTypes, {
+    fields: [machines.machineTypeId],
+    references: [machineTypes.id],
+  }),
+  position: one(machinePositions, {
+    fields: [machines.positionId],
+    references: [machinePositions.id],
+  }),
   workReports: many(workReports),
+  scans: many(machineScans),
+}));
+
+export const machineScansRelations = relations(machineScans, ({ one }) => ({
+  user: one(users, {
+    fields: [machineScans.userId],
+    references: [users.id],
+  }),
+  machine: one(machines, {
+    fields: [machineScans.machineId],
+    references: [machines.id],
+  }),
 }));
 
 export const workReportsRelations = relations(workReports, ({ one }) => ({
@@ -141,6 +253,10 @@ export const workReportsRelations = relations(workReports, ({ one }) => ({
     fields: [workReports.machineId],
     references: [machines.id],
   }),
+  scan: one(machineScans, {
+    fields: [workReports.scanId],
+    references: [machineScans.id],
+  }),
 }));
 
 export type Division = typeof divisions.$inferSelect;
@@ -149,8 +265,17 @@ export type NewDivision = typeof divisions.$inferInsert;
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 
+export type MachineType = typeof machineTypes.$inferSelect;
+export type NewMachineType = typeof machineTypes.$inferInsert;
+
+export type MachinePosition = typeof machinePositions.$inferSelect;
+export type NewMachinePosition = typeof machinePositions.$inferInsert;
+
 export type Machine = typeof machines.$inferSelect;
 export type NewMachine = typeof machines.$inferInsert;
+
+export type MachineScan = typeof machineScans.$inferSelect;
+export type NewMachineScan = typeof machineScans.$inferInsert;
 
 export type WorkReport = typeof workReports.$inferSelect;
 export type NewWorkReport = typeof workReports.$inferInsert;

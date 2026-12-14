@@ -6,6 +6,7 @@ import { Card } from "../ui/Card";
 import { StatusPill } from "../ui/StatusPill";
 import { colors, radius, spacing } from "@/theme";
 import type { AdminUser } from "@/types/admin";
+import type { IoniconName } from "@/types/icon";
 
 type UserCardProps = {
   user: AdminUser;
@@ -80,6 +81,11 @@ export function UserCard({
               label="Lokasi"
               allowed={user.allowLocationTracking}
             />
+            <PermissionIcon
+              icon="shield-checkmark-outline"
+              label="Tanpa scan"
+              allowed={user.allowDirectReport}
+            />
           </View>
         </View>
 
@@ -123,7 +129,7 @@ function PermissionIcon({
   label,
   allowed,
 }: {
-  icon: "images-outline" | "location-outline";
+  icon: IoniconName;
   label: string;
   allowed: boolean;
 }) {

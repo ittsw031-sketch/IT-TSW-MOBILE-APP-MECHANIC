@@ -9,18 +9,18 @@ import {
  * Semua layar dan komponen mengambil warna dari sini agar konsisten.
  */
 export const colors = {
-  primary: "#0F3D6E",
-  primaryDark: "#092946",
-  primarySoft: "#E4EDF7",
+  primary: "#0E3B69",
+  primaryDark: "#082741",
+  primarySoft: "#E6EFF9",
   accent: "#F59E0B",
-  accentSoft: "#FEF3C7",
-  background: "#F4F6FA",
+  accentSoft: "#FDF1D6",
+  background: "#F2F5FA",
   surface: "#FFFFFF",
-  surfaceMuted: "#EEF2F7",
-  text: "#10233B",
-  textMuted: "#5B6B7F",
-  border: "#D8E0EA",
-  borderStrong: "#B6C2D2",
+  surfaceMuted: "#EDF1F7",
+  text: "#0F2237",
+  textMuted: "#5A6B80",
+  border: "#DCE4EE",
+  borderStrong: "#B4C1D2",
   danger: "#B42318",
   dangerSoft: "#FEE4E2",
   success: "#067647",
@@ -45,9 +45,9 @@ export const spacing = {
 /** Radius sudut yang dipakai komponen. */
 export const radius = {
   sm: 8,
-  md: 12,
-  lg: 18,
-  xl: 26,
+  md: 14,
+  lg: 20,
+  xl: 24,
   full: 999,
 } as const;
 
@@ -75,36 +75,37 @@ export const typography: Record<TypographyVariant, TextStyle> = {
   title: {
     fontSize: fontSize.xxl,
     fontWeight: "800",
-    letterSpacing: -0.5,
+    letterSpacing: -0.6,
   },
   heading: {
     fontSize: fontSize.xl,
     fontWeight: "700",
-    letterSpacing: -0.3,
+    letterSpacing: -0.2,
   },
   subheading: {
     fontSize: fontSize.lg,
     fontWeight: "700",
+    letterSpacing: -0.1,
   },
   body: {
     fontSize: fontSize.md,
     fontWeight: "400",
-    lineHeight: 22,
+    lineHeight: 23,
   },
   bodyStrong: {
     fontSize: fontSize.md,
     fontWeight: "600",
-    lineHeight: 22,
+    lineHeight: 23,
   },
   caption: {
     fontSize: fontSize.sm,
     fontWeight: "400",
-    lineHeight: 18,
+    lineHeight: 19,
   },
   label: {
     fontSize: fontSize.xs,
     fontWeight: "700",
-    letterSpacing: 0.6,
+    letterSpacing: 0.7,
     textTransform: "uppercase",
   },
 };
@@ -114,9 +115,9 @@ export const shadows: Record<"card" | "raised", ViewStyle> = {
   card: Platform.select<ViewStyle>({
     ios: {
       shadowColor: "#0B1F33",
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.08,
-      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 6 },
+      shadowOpacity: 0.07,
+      shadowRadius: 14,
     },
     android: { elevation: 2 },
     default: {},
@@ -124,9 +125,9 @@ export const shadows: Record<"card" | "raised", ViewStyle> = {
   raised: Platform.select<ViewStyle>({
     ios: {
       shadowColor: "#0B1F33",
-      shadowOffset: { width: 0, height: 8 },
-      shadowOpacity: 0.16,
-      shadowRadius: 18,
+      shadowOffset: { width: 0, height: 10 },
+      shadowOpacity: 0.14,
+      shadowRadius: 20,
     },
     android: { elevation: 6 },
     default: {},

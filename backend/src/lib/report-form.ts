@@ -41,6 +41,11 @@ const reportFormSchema = z.object({
     .int("Mesin tidak valid.")
     .positive("Mesin tidak valid.")
     .optional(),
+  scanId: z.coerce
+    .number({ error: "Sesi scan tidak valid." })
+    .int("Sesi scan tidak valid.")
+    .positive("Sesi scan tidak valid.")
+    .optional(),
   kerusakan: z
     .string({ error: "Kerusakan wajib diisi." })
     .trim()
@@ -70,6 +75,7 @@ const reportFormSchema = z.object({
 
 export type ParsedReportForm = {
   machineId?: number;
+  scanId?: number;
   kerusakan?: string;
   namaPelapor?: string;
   keteranganTambahan?: string | null;
@@ -145,6 +151,7 @@ export function parseReportForm(form: FormData): ParsedReportForm {
   const keterangan = textField(form, "keteranganTambahan");
   const raw = {
     machineId: textField(form, "machineId"),
+    scanId: textField(form, "scanId"),
     kerusakan: textField(form, "kerusakan"),
     namaPelapor: textField(form, "namaPelapor"),
     // Field yang dikirim kosong berarti menghapus keterangan tambahan.

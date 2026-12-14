@@ -109,6 +109,11 @@ export function submitReport(
   const form = new FormData();
 
   form.append("machineId", String(input.machineId));
+
+  if (input.scanId !== null) {
+    form.append("scanId", String(input.scanId));
+  }
+
   form.append("kerusakan", input.kerusakan.trim());
   form.append("namaPelapor", input.namaPelapor.trim());
   form.append("startTime", input.startTime);

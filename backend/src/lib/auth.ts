@@ -16,6 +16,7 @@ export type AuthUser = {
   division: { id: number; namaDivisi: string } | null;
   allowGalleryUpload: boolean;
   allowLocationTracking: boolean;
+  allowDirectReport: boolean;
 };
 
 type ProfileRow = {
@@ -27,6 +28,7 @@ type ProfileRow = {
   divisionId: number | null;
   allowGalleryUpload: boolean;
   allowLocationTracking: boolean;
+  allowDirectReport: boolean;
   divisionNama: string | null;
 };
 
@@ -39,6 +41,7 @@ const profileColumns = {
   divisionId: users.divisionId,
   allowGalleryUpload: users.allowGalleryUpload,
   allowLocationTracking: users.allowLocationTracking,
+  allowDirectReport: users.allowDirectReport,
   divisionNama: divisions.namaDivisi,
 } as const;
 
@@ -56,6 +59,7 @@ export function toAuthUser(row: ProfileRow): AuthUser {
         : null,
     allowGalleryUpload: row.allowGalleryUpload,
     allowLocationTracking: row.allowLocationTracking,
+    allowDirectReport: row.allowDirectReport,
   };
 }
 

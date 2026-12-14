@@ -13,6 +13,7 @@ export type UserResponse = {
   division: { id: number; namaDivisi: string } | null;
   allowGalleryUpload: boolean;
   allowLocationTracking: boolean;
+  allowDirectReport: boolean;
   createdAt: Date | null;
 };
 
@@ -26,6 +27,7 @@ type UserRow = {
   divisionNama: string | null;
   allowGalleryUpload: boolean;
   allowLocationTracking: boolean;
+  allowDirectReport: boolean;
   createdAt: Date | null;
 };
 
@@ -43,6 +45,7 @@ export const userSelection = {
   divisionNama: divisions.namaDivisi,
   allowGalleryUpload: users.allowGalleryUpload,
   allowLocationTracking: users.allowLocationTracking,
+  allowDirectReport: users.allowDirectReport,
   createdAt: users.createdAt,
 } as const;
 
@@ -60,6 +63,7 @@ export function toUserResponse(row: UserRow): UserResponse {
         : null,
     allowGalleryUpload: row.allowGalleryUpload,
     allowLocationTracking: row.allowLocationTracking,
+    allowDirectReport: row.allowDirectReport,
     createdAt: row.createdAt,
   };
 }

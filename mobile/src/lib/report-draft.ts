@@ -4,13 +4,27 @@ import type { ReportPhotoInput } from "@/types/report";
 
 export type DraftPhoto = ReportPhotoInput;
 
+/** Ringkasan mesin hasil scan agar layar laporan tidak perlu fetch ulang. */
+export type DraftMachine = {
+  id: number;
+  kodeMesin: string;
+  namaMesin: string;
+  barcodeCode: string | null;
+  machineTypeNama: string | null;
+  positionNama: string | null;
+  noMesin: number | null;
+};
+
 /**
  * Bentuk draft laporan yang disimpan lokal per pengguna.
- * `startTime`/`finishTime` memakai ISO string agar aman diserialisasi.
+ * Versi 2 menambahkan `scanId` + snapshot mesin, tetapi draft versi 1 tetap
+ * dapat dimuat (key penyimpanan sengaja tidak diubah).
  */
 export type ReportDraft = {
-  version: 1;
+  version: 2;
   machineId: number | null;
+  scanId: number | null;
+  machine: DraftMachine | null;
   kerusakan: string;
   namaPelapor: string;
   keteranganTambahan: string;
@@ -59,10 +73,40 @@ function sanitizeTime(value: unknown): string | null {
   return value;
 }
 
-/**
- * Baca draft dan bersihkan nilai yang tidak valid agar kerusakan data lokal
- * tidak membuat layar laporan gagal dimuat.
- */
+function sanitizeMachine(value: unknown): DraftMachine | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { id, kodeMesin, namaMesin, barcodeCode, machineTypeNama, positionNama, noMesin } =
+    value;
+
+  if (
+    typeof id !== "number" ||
+    !Number.isInteger(id) ||
+    id <= 0 ||
+    typeof kodeMesin !== "string" ||
+    typeof namaMesin !== "string"
+  ) {
+    return null;
+  }
+
+  return {
+    id,
+    kodeMesin,
+    namaMesin,
+    barcodeCode: typeof barcodeCode === "string" ? barcodeCode : null,
+    machineTypeNama:
+      typeof machineTypeNama === "string" ? machineTypeNama : null,
+    positionNama: typeof positionNama === "string" ? positionNama : null,
+    noMesin:
+      typeof noMesin === "number" && Number.isInteger(noMesin)
+        ? noMesin
+        : null,
+  };
+}
+
+/** Baca draft (v1 maupun v2) dan bersihkan nilai yang tidak valid. */
 export async function loadDraft(userId: number): Promise<ReportDraft | null> {
   const raw = await AsyncStorage.getItem(draftKey(userId));
 
@@ -78,7 +122,10 @@ export async function loadDraft(userId: number): Promise<ReportDraft | null> {
     return null;
   }
 
-  if (!isRecord(parsed) || parsed.version !== 1) {
+  if (
+    !isRecord(parsed) ||
+    (parsed.version !== 1 && parsed.version !== 2)
+  ) {
     return null;
   }
 
@@ -86,10 +133,16 @@ export async function loadDraft(userId: number): Promise<ReportDraft | null> {
     typeof parsed.machineId === "number" && Number.isInteger(parsed.machineId)
       ? parsed.machineId
       : null;
+  const scanId =
+    typeof parsed.scanId === "number" && Number.isInteger(parsed.scanId)
+      ? parsed.scanId
+      : null;
 
   return {
-    version: 1,
+    version: 2,
     machineId,
+    scanId,
+    machine: sanitizeMachine(parsed.machine),
     kerusakan: typeof parsed.kerusakan === "string" ? parsed.kerusakan : "",
     namaPelapor:
       typeof parsed.namaPelapor === "string" ? parsed.namaPelapor : "",
@@ -102,7 +155,9 @@ export async function loadDraft(userId: number): Promise<ReportDraft | null> {
     photoBefore: sanitizePhoto(parsed.photoBefore),
     photoAfter: sanitizePhoto(parsed.photoAfter),
     savedAt:
-      typeof parsed.savedAt === "string" ? parsed.savedAt : new Date(0).toISOString(),
+      typeof parsed.savedAt === "string"
+        ? parsed.savedAt
+        : new Date(0).toISOString(),
   };
 }
 
@@ -112,7 +167,7 @@ export async function saveDraft(
 ): Promise<void> {
   const payload: ReportDraft = {
     ...draft,
-    version: 1,
+    version: 2,
     savedAt: new Date().toISOString(),
   };
 
@@ -141,6 +196,7 @@ export function hasMeaningfulDraft(
 
   return (
     draft.machineId !== null ||
+    draft.scanId !== null ||
     draft.kerusakan.trim().length > 0 ||
     draft.keteranganTambahan.trim().length > 0 ||
     draft.startTime !== null ||

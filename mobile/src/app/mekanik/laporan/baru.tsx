@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
   Alert,
@@ -14,11 +14,12 @@ import {
 } from "react-native";
 
 import { ApiError, buildApiUrl } from "@/api/client";
-import { fetchMachines } from "@/api/machines";
+import { fetchScanSession } from "@/api/machines";
 import { updateMyLocation } from "@/api/location";
 import { submitReport } from "@/api/reports";
 import { useAuth } from "@/auth/AuthContext";
 import { LiveClock } from "@/components/LiveClock";
+import { MachinePicker } from "@/components/machine/MachinePicker";
 import { PhotoCapture } from "@/components/report/PhotoCapture";
 import { AppText } from "@/components/ui/AppText";
 import { Banner } from "@/components/ui/Banner";
@@ -26,7 +27,6 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Screen } from "@/components/ui/Screen";
-import { SelectField } from "@/components/ui/SelectField";
 import { TextField } from "@/components/ui/TextField";
 import { useNow } from "@/hooks/useNow";
 import {
@@ -46,6 +46,7 @@ import {
   hasMeaningfulDraft,
   loadDraft,
   saveDraft,
+  type DraftMachine,
   type DraftPhoto,
   type ReportDraft,
 } from "@/lib/report-draft";
@@ -63,6 +64,34 @@ type AlertAction = {
 
 const DRAFT_SAVE_DELAY_MS = 350;
 const LOCATION_TIMEOUT_MS = 10000;
+
+/** Draft mesin ringkas: cukup untuk ditampilkan tanpa fetch ulang. */
+type SelectedMachine = DraftMachine;
+
+function machineToSummary(machine: Machine): SelectedMachine {
+  return {
+    id: machine.id,
+    kodeMesin: machine.kodeMesin,
+    namaMesin: machine.namaMesin,
+    barcodeCode: machine.barcodeCode,
+    machineTypeNama: machine.machineType?.namaType ?? null,
+    positionNama: machine.position?.namaPosition ?? null,
+    noMesin: machine.noMesin,
+  };
+}
+
+function machineTitle(machine: SelectedMachine): string {
+  return machine.machineTypeNama ?? machine.namaMesin ?? machine.kodeMesin;
+}
+
+function machineDetail(machine: SelectedMachine): string {
+  const parts = [
+    machine.positionNama,
+    machine.noMesin !== null ? `Unit ${machine.noMesin}` : null,
+  ].filter((value): value is string => Boolean(value));
+
+  return parts.join(" • ");
+}
 
 function permissionAlert(
   title: string,
@@ -175,16 +204,28 @@ async function resolveLocation(
   }
 }
 
+const SCAN_ERROR_CODES = new Set([
+  "SCAN_NOT_FOUND",
+  "SCAN_USED",
+  "SCAN_CANCELLED",
+  "SCAN_EXPIRED",
+  "SCAN_FORBIDDEN",
+  "SCAN_MACHINE_MISMATCH",
+]);
+
 export default function LaporanBaruScreen() {
   const { user, token, signOut } = useAuth();
   const now = useNow(1000);
+  const params = useLocalSearchParams<{ scanId?: string | string[] }>();
+  const rawScanId = Array.isArray(params.scanId)
+    ? params.scanId[0]
+    : params.scanId;
+  const routeScanId =
+    rawScanId && /^\d+$/.test(rawScanId) ? Number(rawScanId) : null;
 
-  const [machines, setMachines] = useState<Machine[]>([]);
-  const [machinesLoading, setMachinesLoading] = useState(true);
-  const [machinesError, setMachinesError] = useState<string | null>(null);
-  const [machinesReloadKey, setMachinesReloadKey] = useState(0);
-
-  const [machineId, setMachineId] = useState<number | null>(null);
+  const [machine, setMachine] = useState<SelectedMachine | null>(null);
+  const [scanId, setScanId] = useState<number | null>(null);
+  const [scanNotice, setScanNotice] = useState<string | null>(null);
   const [kerusakan, setKerusakan] = useState("");
   const [namaPelapor, setNamaPelapor] = useState(user?.nama ?? "");
   const [keterangan, setKeterangan] = useState("");
@@ -205,6 +246,7 @@ export default function LaporanBaruScreen() {
   const [submitting, setSubmitting] = useState(false);
 
   const draftSnapshotRef = useRef<ReportDraft | null>(null);
+  const scanRequestRef = useRef(false);
 
   const clearFieldError = (field: string) => {
     setFieldErrors((current) => {
@@ -217,45 +259,6 @@ export default function LaporanBaruScreen() {
       return next;
     });
   };
-
-  // Muat daftar mesin.
-  useEffect(() => {
-    if (!token) {
-      return;
-    }
-
-    let active = true;
-
-    void fetchMachines(token)
-      .then((list) => {
-        if (!active) {
-          return;
-        }
-
-        setMachines(list);
-        setMachinesError(null);
-      })
-      .catch((error: unknown) => {
-        if (!active) {
-          return;
-        }
-
-        setMachinesError(
-          error instanceof ApiError
-            ? error.message
-            : "Daftar mesin gagal dimuat. Periksa koneksi lalu coba lagi.",
-        );
-      })
-      .finally(() => {
-        if (active) {
-          setMachinesLoading(false);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [token, machinesReloadKey]);
 
   // Pulihkan draft lokal sekali saat layar dibuka.
   useEffect(() => {
@@ -303,7 +306,8 @@ export default function LaporanBaruScreen() {
           user.nama,
         );
 
-        setMachineId(draft.machineId);
+        setMachine(draft.machine);
+        setScanId(draft.scanId);
         setKerusakan(draft.kerusakan);
         setNamaPelapor(draft.namaPelapor || user.nama);
         setKeterangan(draft.keteranganTambahan);
@@ -332,13 +336,69 @@ export default function LaporanBaruScreen() {
     };
   }, [user]);
 
+  // Terapkan sesi scan yang dikirim dari layar hasil scan.
+  useEffect(() => {
+    if (!token || !hydrated || routeScanId === null) {
+      return;
+    }
+
+    if (scanId === routeScanId) {
+      return;
+    }
+
+    if (scanRequestRef.current) {
+      return;
+    }
+
+    scanRequestRef.current = true;
+    let active = true;
+
+    void fetchScanSession(token, routeScanId)
+      .then((result) => {
+        if (!active) {
+          return;
+        }
+
+        setMachine(machineToSummary(result.machine));
+        setScanId(result.scan.id);
+        setScanNotice(null);
+        setTouched(true);
+        clearFieldError("machineId");
+      })
+      .catch((caught: unknown) => {
+        if (!active) {
+          return;
+        }
+
+        setScanId(null);
+        setMachine(null);
+        setScanNotice(
+          caught instanceof ApiError
+            ? caught.message
+            : "Sesi scan gagal dimuat. Pindai ulang QR mesin.",
+        );
+      })
+      .finally(() => {
+        if (active) {
+          scanRequestRef.current = false;
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, routeScanId, token]);
+
   // Simpan snapshot terbaru untuk flush saat aplikasi ke background/unmount.
   useEffect(() => {
     draftSnapshotRef.current =
       hydrated && touched
         ? {
-            version: 1,
-            machineId,
+            version: 2,
+            machineId: machine?.id ?? null,
+            scanId,
+            machine,
             kerusakan,
             namaPelapor,
             keteranganTambahan: keterangan,
@@ -352,7 +412,8 @@ export default function LaporanBaruScreen() {
   }, [
     hydrated,
     touched,
-    machineId,
+    machine,
+    scanId,
     kerusakan,
     namaPelapor,
     keterangan,
@@ -370,8 +431,10 @@ export default function LaporanBaruScreen() {
 
     const timer = setTimeout(() => {
       const snapshot: ReportDraft = {
-        version: 1,
-        machineId,
+        version: 2,
+        machineId: machine?.id ?? null,
+        scanId,
+        machine,
         kerusakan,
         namaPelapor,
         keteranganTambahan: keterangan,
@@ -394,7 +457,8 @@ export default function LaporanBaruScreen() {
     hydrated,
     touched,
     user,
-    machineId,
+    machine,
+    scanId,
     kerusakan,
     namaPelapor,
     keterangan,
@@ -436,6 +500,10 @@ export default function LaporanBaruScreen() {
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("");
 
+  const directReportAllowed = user.role === "admin" || user.allowDirectReport;
+  const scanLocked = scanId !== null;
+  const canReport = scanLocked || directReportAllowed;
+
   const elapsedSeconds = startTime
     ? secondsBetween(startTime, finishTime ?? now)
     : 0;
@@ -452,29 +520,16 @@ export default function LaporanBaruScreen() {
       ? { background: colors.warningSoft, foreground: colors.warning }
       : { background: colors.surfaceMuted, foreground: colors.textMuted };
 
-  const machineOptions = machines.map((machine) => ({
-    value: machine.id,
-    label: `${machine.kodeMesin} - ${machine.namaMesin}`,
-    description:
-      [machine.merkTipe, machine.division?.namaDivisi]
-        .filter(Boolean)
-        .join(" • ") || undefined,
-  }));
-
-  const machineIsValid =
-    machineId === null ||
-    machinesLoading ||
-    machines.length === 0 ||
-    machines.some((machine) => machine.id === machineId);
-
   const flushDraft = () => {
     if (!hydrated || !touched) {
       return;
     }
 
     const snapshot: ReportDraft = {
-      version: 1,
-      machineId,
+      version: 2,
+      machineId: machine?.id ?? null,
+      scanId,
+      machine,
       kerusakan,
       namaPelapor,
       keteranganTambahan: keterangan,
@@ -647,11 +702,11 @@ export default function LaporanBaruScreen() {
   const validate = (): boolean => {
     const errors: Record<string, string> = {};
 
-    if (machineId === null) {
-      errors.machineId = "Pilih mesin terlebih dahulu.";
-    } else if (!machineIsValid) {
+    if (!canReport) {
       errors.machineId =
-        "Mesin pada draft tidak ditemukan. Silakan pilih ulang.";
+        "Pindai QR mesin terlebih dahulu sebelum mengisi laporan.";
+    } else if (!machine) {
+      errors.machineId = "Pilih mesin terlebih dahulu.";
     }
 
     if (!kerusakan.trim()) {
@@ -705,7 +760,7 @@ export default function LaporanBaruScreen() {
     }
 
     if (
-      !machineId ||
+      !machine ||
       !startTime ||
       !finishTime ||
       !photoBefore ||
@@ -731,7 +786,8 @@ export default function LaporanBaruScreen() {
       }
 
       const report = await submitReport(token, {
-        machineId,
+        machineId: machine.id,
+        scanId,
         kerusakan: kerusakan.trim(),
         namaPelapor: namaPelapor.trim(),
         keteranganTambahan: keterangan.trim() || null,
@@ -794,6 +850,21 @@ export default function LaporanBaruScreen() {
           return;
         }
 
+        if (SCAN_ERROR_CODES.has(error.code)) {
+          setScanId(null);
+          setMachine(null);
+          setScanNotice(error.message);
+          setFormError(
+            "Sesi scan tidak lagi berlaku. Pindai ulang QR mesin, lalu kirim laporan.",
+          );
+          return;
+        }
+
+        if (error.code === "SCAN_REQUIRED") {
+          setFormError(error.message);
+          return;
+        }
+
         if (error.status === 0) {
           setFormError(
             `Gagal terhubung ke ${buildApiUrl(
@@ -834,7 +905,8 @@ export default function LaporanBaruScreen() {
             deleteDraftPhoto(photoAfter?.uri ?? null);
             void clearDraft(user.id).catch(() => {});
 
-            setMachineId(null);
+            setMachine(null);
+            setScanId(null);
             setKerusakan("");
             setNamaPelapor(user.nama);
             setKeterangan("");
@@ -848,17 +920,24 @@ export default function LaporanBaruScreen() {
             setFieldErrors({});
             setFormError(null);
             setLocationNotice(null);
+            setScanNotice(null);
           },
         },
       ],
     );
   };
 
+  const openScanner = () => {
+    flushDraft();
+    setScanNotice(null);
+    router.push("/mekanik/scan");
+  };
+
   return (
     <Screen>
       <PageHeader
         title="Laporan Kerja"
-        subtitle="Isi data, jalankan timer, lalu kirim."
+        subtitle="Pindai QR mesin, isi data, lalu kirim."
         onBack={goBack}
       />
 
@@ -895,6 +974,12 @@ export default function LaporanBaruScreen() {
         </View>
       ) : null}
 
+      {scanNotice ? (
+        <View style={styles.notice}>
+          <Banner tone="warning" message={scanNotice} />
+        </View>
+      ) : null}
+
       <View style={styles.clock}>
         <LiveClock compact />
       </View>
@@ -925,288 +1010,380 @@ export default function LaporanBaruScreen() {
       </Card>
 
       <AppText variant="subheading" style={styles.sectionTitle}>
-        Detail Pekerjaan
+        Identitas Mesin
       </AppText>
 
-      <Card style={styles.formCard}>
-        {machinesError ? (
-          <View style={styles.retryBlock}>
-            <Banner tone="error" message={machinesError} />
+      {!canReport ? (
+        <Card style={styles.gateCard}>
+          <View style={styles.gateIcon}>
+            <Ionicons name="qr-code-outline" size={26} color={colors.primary} />
+          </View>
+          <AppText variant="bodyStrong">
+            Pindai QR mesin untuk memulai laporan
+          </AppText>
+          <AppText variant="caption" color={colors.textMuted}>
+            Setiap laporan kerja harus terhubung ke unit mesin yang benar.
+            Pindai label QR yang tertempel pada mesin, lalu isi laporan pada
+            sesi 30 menit yang dibuat server.
+          </AppText>
+          <Button
+            label="Pindai QR Mesin"
+            icon="scan-outline"
+            onPress={openScanner}
+          />
+          <AppText variant="caption" color={colors.textMuted} align="center">
+            Butuh laporan tanpa scan? Minta Admin mengaktifkan izin laporan
+            langsung pada akun Anda.
+          </AppText>
+        </Card>
+      ) : scanLocked && machine ? (
+        <Card style={styles.scanCard}>
+          <View style={styles.scanHeader}>
+            <View style={styles.scanIcon}>
+              <Ionicons name="qr-code-outline" size={20} color={colors.success} />
+            </View>
+            <View style={styles.flex}>
+              <AppText variant="label" color={colors.success}>
+                Terverifikasi scan
+              </AppText>
+              <AppText variant="bodyStrong" numberOfLines={2}>
+                {machineTitle(machine)}
+              </AppText>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Pindai ulang mesin"
+              hitSlop={6}
+              onPress={openScanner}
+            >
+              <Ionicons name="refresh-outline" size={20} color={colors.primary} />
+            </Pressable>
+          </View>
+          <View style={styles.scanMeta}>
+            <ScanMeta label="Posisi" value={machine.positionNama ?? "-"} />
+            <ScanMeta
+              label="Unit"
+              value={
+                machine.noMesin !== null ? String(machine.noMesin) : "-"
+              }
+            />
+            <ScanMeta label="Kode QR" value={machine.barcodeCode ?? "-"} />
+          </View>
+          <AppText variant="caption" color={colors.textMuted}>
+            Mesin dikunci oleh sesi scan. Kirim laporan sebelum sesi berakhir
+            (30 menit).
+          </AppText>
+        </Card>
+      ) : (
+        <>
+          {!directReportAllowed ? null : (
+            <View style={styles.directNotice}>
+              <Ionicons
+                name="shield-checkmark-outline"
+                size={16}
+                color={colors.warning}
+              />
+              <AppText
+                variant="caption"
+                color={colors.textMuted}
+                style={styles.flex}
+              >
+                Akun Anda memiliki ACC Admin untuk laporan tanpa scan QR.
+              </AppText>
+            </View>
+          )}
+          <MachinePicker
+            token={token ?? ""}
+            value={
+              machine
+                ? {
+                    id: machine.id,
+                    title: machineTitle(machine),
+                    subtitle:
+                      machineDetail(machine) || machine.kodeMesin,
+                    hasBarcode: Boolean(machine.barcodeCode),
+                  }
+                : null
+            }
+            onChange={(selected) => {
+              setMachine(machineToSummary(selected));
+              setTouched(true);
+              clearFieldError("machineId");
+            }}
+            error={fieldErrors.machineId}
+          />
+        </>
+      )}
+
+      {canReport ? (
+        <>
+          <AppText variant="subheading" style={styles.sectionTitle}>
+            Detail Pekerjaan
+          </AppText>
+
+          <Card style={styles.formCard}>
+            <TextField
+              label="Kerusakan / Pekerjaan"
+              value={kerusakan}
+              onChangeText={(value) => {
+                setKerusakan(value);
+                setTouched(true);
+                clearFieldError("kerusakan");
+              }}
+              placeholder="Uraikan kerusakan dan pekerjaan yang dilakukan"
+              error={fieldErrors.kerusakan}
+              multiline
+              numberOfLines={4}
+              maxLength={5000}
+            />
+
+            <TextField
+              label="Nama Pelapor"
+              value={namaPelapor}
+              onChangeText={(value) => {
+                setNamaPelapor(value);
+                setTouched(true);
+                clearFieldError("namaPelapor");
+              }}
+              placeholder="Nama pelapor"
+              error={fieldErrors.namaPelapor}
+              maxLength={100}
+            />
+
+            <TextField
+              label="Keterangan Tambahan (opsional)"
+              value={keterangan}
+              onChangeText={(value) => {
+                setKeterangan(value);
+                setTouched(true);
+              }}
+              placeholder="Catatan tambahan, spare part, atau tindak lanjut"
+              multiline
+              numberOfLines={3}
+              maxLength={5000}
+            />
+          </Card>
+
+          <AppText variant="subheading" style={styles.sectionTitle}>
+            Timer Pengerjaan
+          </AppText>
+
+          <Card style={styles.formCard}>
+            <View style={styles.timerTop}>
+              <View style={styles.timerValueWrap}>
+                <AppText variant="label" color={colors.textMuted}>
+                  Durasi
+                </AppText>
+                <AppText variant="title" style={styles.timerValue}>
+                  {formatDurationClock(elapsedSeconds)}
+                </AppText>
+                <AppText variant="caption" color={colors.textMuted}>
+                  {formatDurationText(elapsedSeconds)}
+                </AppText>
+              </View>
+              <View
+                style={[
+                  styles.timerBadge,
+                  { backgroundColor: timerTone.background },
+                ]}
+              >
+                <AppText variant="label" color={timerTone.foreground}>
+                  {timerLabel}
+                </AppText>
+              </View>
+            </View>
+
+            <View style={styles.timeList}>
+              <View style={styles.timeRow}>
+                <AppText
+                  variant="caption"
+                  color={colors.textMuted}
+                  style={styles.timeLabel}
+                >
+                  Mulai
+                </AppText>
+                <AppText variant="caption" style={styles.timeValue}>
+                  {startTime ? formatWibDateTime(startTime) : "Belum dimulai"}
+                </AppText>
+              </View>
+              <View style={styles.timeRow}>
+                <AppText
+                  variant="caption"
+                  color={colors.textMuted}
+                  style={styles.timeLabel}
+                >
+                  Selesai
+                </AppText>
+                <AppText variant="caption" style={styles.timeValue}>
+                  {finishTime ? formatWibDateTime(finishTime) : "Belum selesai"}
+                </AppText>
+              </View>
+            </View>
+
+            <View style={styles.timerActions}>
+              <Button
+                label="Start"
+                icon="play"
+                fullWidth={false}
+                disabled={startTime !== null || submitting}
+                onPress={handleStart}
+                style={styles.flex}
+              />
+              <Button
+                label="Finish"
+                icon="stop"
+                variant="danger"
+                fullWidth={false}
+                disabled={!startTime || finishTime !== null || submitting}
+                onPress={handleFinish}
+                style={styles.flex}
+              />
+            </View>
+
+            {startTime ? (
+              <Button
+                label="Reset timer"
+                icon="refresh-outline"
+                variant="ghost"
+                onPress={handleResetTimer}
+              />
+            ) : null}
+
+            {fieldErrors.startTime || fieldErrors.finishTime ? (
+              <AppText variant="caption" color={colors.danger}>
+                {fieldErrors.startTime ?? fieldErrors.finishTime}
+              </AppText>
+            ) : null}
+          </Card>
+
+          <AppText variant="subheading" style={styles.sectionTitle}>
+            Dokumentasi Foto
+          </AppText>
+
+          <View style={styles.photoGroup}>
+            <PhotoCapture
+              label="Foto Before"
+              description="Ambil kondisi mesin sebelum dikerjakan."
+              photo={photoBefore}
+              galleryAllowed={user.allowGalleryUpload}
+              busy={photoBusy === "before"}
+              error={fieldErrors.photoBefore}
+              onCamera={() => {
+                void handlePickPhoto("before", "camera");
+              }}
+              onGallery={() => {
+                void handlePickPhoto("before", "gallery");
+              }}
+              onRemove={() => handleRemovePhoto("before")}
+            />
+
+            <PhotoCapture
+              label="Foto After"
+              description="Ambil kondisi mesin setelah pekerjaan selesai."
+              photo={photoAfter}
+              galleryAllowed={user.allowGalleryUpload}
+              busy={photoBusy === "after"}
+              error={fieldErrors.photoAfter}
+              onCamera={() => {
+                void handlePickPhoto("after", "camera");
+              }}
+              onGallery={() => {
+                void handlePickPhoto("after", "gallery");
+              }}
+              onRemove={() => handleRemovePhoto("after")}
+            />
+          </View>
+
+          <AppText variant="subheading" style={styles.sectionTitle}>
+            Lokasi
+          </AppText>
+
+          <Card style={styles.locationCard}>
+            <View style={styles.locationHeader}>
+              <View style={styles.locationIcon}>
+                <Ionicons
+                  name="location-outline"
+                  size={20}
+                  color={colors.primary}
+                />
+              </View>
+              <View style={styles.locationText}>
+                <AppText variant="bodyStrong">
+                  {user.allowLocationTracking
+                    ? "Lokasi disertakan saat kirim"
+                    : "Lokasi tidak diizinkan Admin"}
+                </AppText>
+                <AppText variant="caption" color={colors.textMuted}>
+                  {user.allowLocationTracking
+                    ? "Koordinat diambil sekali saat tombol Kirim ditekan."
+                    : "Laporan tetap dapat dikirim tanpa koordinat."}
+                </AppText>
+              </View>
+              <View
+                style={[
+                  styles.locationBadge,
+                  {
+                    backgroundColor: user.allowLocationTracking
+                      ? colors.successSoft
+                      : colors.surfaceMuted,
+                  },
+                ]}
+              >
+                <AppText
+                  variant="label"
+                  color={
+                    user.allowLocationTracking ? colors.success : colors.textMuted
+                  }
+                >
+                  {user.allowLocationTracking ? "Aktif" : "Nonaktif"}
+                </AppText>
+              </View>
+            </View>
+
+            {locationNotice ? (
+              <Banner tone="info" message={locationNotice} />
+            ) : null}
+          </Card>
+
+          <View style={styles.submitSection}>
+            {formError ? <Banner tone="error" message={formError} /> : null}
+
             <Button
-              label="Muat ulang mesin"
-              icon="refresh-outline"
-              variant="secondary"
+              label="Kirim Laporan"
+              icon="send-outline"
+              loading={submitting}
+              disabled={!token || !hydrated}
               onPress={() => {
-                setMachinesError(null);
-                setMachinesLoading(true);
-                setMachinesReloadKey((key) => key + 1);
+                void handleSubmit();
               }}
             />
-          </View>
-        ) : null}
 
-        <SelectField
-          label="Mesin"
-          placeholder="Pilih mesin yang dikerjakan"
-          value={machineId}
-          options={machineOptions}
-          onChange={(value) => {
-            setMachineId(value);
-            setTouched(true);
-            clearFieldError("machineId");
-          }}
-          error={
-            fieldErrors.machineId ??
-            (!machineIsValid
-              ? "Mesin pada draft tidak ditemukan. Silakan pilih ulang."
-              : undefined)
-          }
-          loading={machinesLoading}
-          disabled={Boolean(machinesError)}
-          emptyText={
-            machinesLoading ? "Memuat daftar mesin..." : "Belum ada data mesin."
-          }
-        />
-
-        <TextField
-          label="Kerusakan / Pekerjaan"
-          value={kerusakan}
-          onChangeText={(value) => {
-            setKerusakan(value);
-            setTouched(true);
-            clearFieldError("kerusakan");
-          }}
-          placeholder="Uraikan kerusakan dan pekerjaan yang dilakukan"
-          error={fieldErrors.kerusakan}
-          multiline
-          numberOfLines={4}
-          maxLength={5000}
-        />
-
-        <TextField
-          label="Nama Pelapor"
-          value={namaPelapor}
-          onChangeText={(value) => {
-            setNamaPelapor(value);
-            setTouched(true);
-            clearFieldError("namaPelapor");
-          }}
-          placeholder="Nama pelapor"
-          error={fieldErrors.namaPelapor}
-          maxLength={100}
-        />
-
-        <TextField
-          label="Keterangan Tambahan (opsional)"
-          value={keterangan}
-          onChangeText={(value) => {
-            setKeterangan(value);
-            setTouched(true);
-          }}
-          placeholder="Catatan tambahan, spare part, atau tindak lanjut"
-          multiline
-          numberOfLines={3}
-          maxLength={5000}
-        />
-      </Card>
-
-      <AppText variant="subheading" style={styles.sectionTitle}>
-        Timer Pengerjaan
-      </AppText>
-
-      <Card style={styles.formCard}>
-        <View style={styles.timerTop}>
-          <View style={styles.timerValueWrap}>
-            <AppText variant="label" color={colors.textMuted}>
-              Durasi
-            </AppText>
-            <AppText variant="title" style={styles.timerValue}>
-              {formatDurationClock(elapsedSeconds)}
-            </AppText>
-            <AppText variant="caption" color={colors.textMuted}>
-              {formatDurationText(elapsedSeconds)}
-            </AppText>
-          </View>
-          <View
-            style={[
-              styles.timerBadge,
-              { backgroundColor: timerTone.background },
-            ]}
-          >
-            <AppText variant="label" color={timerTone.foreground}>
-              {timerLabel}
-            </AppText>
-          </View>
-        </View>
-
-        <View style={styles.timeList}>
-          <View style={styles.timeRow}>
-            <AppText variant="caption" color={colors.textMuted} style={styles.timeLabel}>
-              Mulai
-            </AppText>
-            <AppText variant="caption" style={styles.timeValue}>
-              {startTime ? formatWibDateTime(startTime) : "Belum dimulai"}
-            </AppText>
-          </View>
-          <View style={styles.timeRow}>
-            <AppText variant="caption" color={colors.textMuted} style={styles.timeLabel}>
-              Selesai
-            </AppText>
-            <AppText variant="caption" style={styles.timeValue}>
-              {finishTime ? formatWibDateTime(finishTime) : "Belum selesai"}
-            </AppText>
-          </View>
-        </View>
-
-        <View style={styles.timerActions}>
-          <Button
-            label="Start"
-            icon="play"
-            fullWidth={false}
-            disabled={startTime !== null || submitting}
-            onPress={handleStart}
-            style={styles.flex}
-          />
-          <Button
-            label="Finish"
-            icon="stop"
-            variant="danger"
-            fullWidth={false}
-            disabled={!startTime || finishTime !== null || submitting}
-            onPress={handleFinish}
-            style={styles.flex}
-          />
-        </View>
-
-        {startTime ? (
-          <Button
-            label="Reset timer"
-            icon="refresh-outline"
-            variant="ghost"
-            onPress={handleResetTimer}
-          />
-        ) : null}
-
-        {fieldErrors.startTime || fieldErrors.finishTime ? (
-          <AppText variant="caption" color={colors.danger}>
-            {fieldErrors.startTime ?? fieldErrors.finishTime}
-          </AppText>
-        ) : null}
-      </Card>
-
-      <AppText variant="subheading" style={styles.sectionTitle}>
-        Dokumentasi Foto
-      </AppText>
-
-      <View style={styles.photoGroup}>
-        <PhotoCapture
-          label="Foto Before"
-          description="Ambil kondisi mesin sebelum dikerjakan."
-          photo={photoBefore}
-          galleryAllowed={user.allowGalleryUpload}
-          busy={photoBusy === "before"}
-          error={fieldErrors.photoBefore}
-          onCamera={() => {
-            void handlePickPhoto("before", "camera");
-          }}
-          onGallery={() => {
-            void handlePickPhoto("before", "gallery");
-          }}
-          onRemove={() => handleRemovePhoto("before")}
-        />
-
-        <PhotoCapture
-          label="Foto After"
-          description="Ambil kondisi mesin setelah pekerjaan selesai."
-          photo={photoAfter}
-          galleryAllowed={user.allowGalleryUpload}
-          busy={photoBusy === "after"}
-          error={fieldErrors.photoAfter}
-          onCamera={() => {
-            void handlePickPhoto("after", "camera");
-          }}
-          onGallery={() => {
-            void handlePickPhoto("after", "gallery");
-          }}
-          onRemove={() => handleRemovePhoto("after")}
-        />
-      </View>
-
-      <AppText variant="subheading" style={styles.sectionTitle}>
-        Lokasi
-      </AppText>
-
-      <Card style={styles.locationCard}>
-        <View style={styles.locationHeader}>
-          <View style={styles.locationIcon}>
-            <Ionicons
-              name="location-outline"
-              size={20}
-              color={colors.primary}
-            />
-          </View>
-          <View style={styles.locationText}>
-            <AppText variant="bodyStrong">
-              {user.allowLocationTracking
-                ? "Lokasi disertakan saat kirim"
-                : "Lokasi tidak diizinkan Admin"}
-            </AppText>
-            <AppText variant="caption" color={colors.textMuted}>
-              {user.allowLocationTracking
-                ? "Koordinat diambil sekali saat tombol Kirim ditekan."
-                : "Laporan tetap dapat dikirim tanpa koordinat."}
-            </AppText>
-          </View>
-          <View
-            style={[
-              styles.locationBadge,
-              {
-                backgroundColor: user.allowLocationTracking
-                  ? colors.successSoft
-                  : colors.surfaceMuted,
-              },
-            ]}
-          >
             <AppText
-              variant="label"
-              color={
-                user.allowLocationTracking ? colors.success : colors.textMuted
-              }
+              variant="caption"
+              color={colors.textMuted}
+              align="center"
+              style={styles.submitHint}
             >
-              {user.allowLocationTracking ? "Aktif" : "Nonaktif"}
+              Laporan akan disimpan dengan status Selesai. Draft lokal
+              dibersihkan setelah pengiriman berhasil.
             </AppText>
           </View>
-        </View>
-
-        {locationNotice ? (
-          <Banner tone="info" message={locationNotice} />
-        ) : null}
-      </Card>
-
-      <View style={styles.submitSection}>
-        {formError ? <Banner tone="error" message={formError} /> : null}
-
-        <Button
-          label="Kirim Laporan"
-          icon="send-outline"
-          loading={submitting}
-          disabled={!token || !hydrated}
-          onPress={() => {
-            void handleSubmit();
-          }}
-        />
-
-        <AppText
-          variant="caption"
-          color={colors.textMuted}
-          align="center"
-          style={styles.submitHint}
-        >
-          Laporan akan disimpan dengan status Selesai. Draft lokal dibersihkan
-          setelah pengiriman berhasil.
-        </AppText>
-      </View>
+        </>
+      ) : null}
     </Screen>
+  );
+}
+
+function ScanMeta({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.scanMetaItem}>
+      <AppText variant="label" color={colors.textMuted}>
+        {label}
+      </AppText>
+      <AppText variant="bodyStrong" numberOfLines={1}>
+        {value}
+      </AppText>
+    </View>
   );
 }
 
@@ -1259,11 +1436,59 @@ const styles = StyleSheet.create({
     marginTop: spacing.xxl,
     marginBottom: spacing.md,
   },
+  gateCard: {
+    gap: spacing.md,
+    alignItems: "stretch",
+  },
+  gateIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: radius.lg,
+    backgroundColor: colors.primarySoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  scanCard: {
+    gap: spacing.md,
+    borderWidth: 1.5,
+    borderColor: colors.success,
+  },
+  scanHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+  },
+  scanIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: radius.md,
+    backgroundColor: colors.successSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  scanMeta: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  scanMetaItem: {
+    flexGrow: 1,
+    flexBasis: "30%",
+    minWidth: 90,
+    gap: 1,
+  },
+  directNotice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    marginBottom: spacing.sm,
+    paddingHorizontal: spacing.xs,
+  },
   formCard: {
     gap: spacing.lg,
-  },
-  retryBlock: {
-    gap: spacing.sm,
   },
   timerTop: {
     flexDirection: "row",

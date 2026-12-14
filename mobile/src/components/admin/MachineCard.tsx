@@ -1,6 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
+import { Image } from "expo-image";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 
+import { useAuth } from "@/auth/AuthContext";
 import { AppText } from "../ui/AppText";
 import { Card } from "../ui/Card";
 import { StatusPill, type StatusTone } from "../ui/StatusPill";
@@ -30,36 +32,57 @@ export function MachineCard({
   onDelete,
   deleting = false,
 }: MachineCardProps) {
+  const { token } = useAuth();
   const status = STATUS_LABEL[machine.status];
+
+  const title = machine.machineType?.namaType ?? machine.namaMesin;
+  const meta = [
+    machine.position?.namaPosition,
+    machine.noMesin !== null ? `Unit ${machine.noMesin}` : null,
+  ]
+    .filter((value): value is string => Boolean(value))
+    .join(" • ");
 
   return (
     <Card style={styles.card}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Edit mesin ${machine.namaMesin}`}
+        accessibilityLabel={`Edit mesin ${title}`}
         onPress={onPress}
         style={({ pressed }) => [styles.body, pressed && styles.pressed]}
       >
-        <View style={styles.icon}>
-          <Ionicons name="construct-outline" size={20} color={colors.primary} />
-        </View>
+        {machine.photoUrl ? (
+          <Image
+            source={{
+              uri: machine.photoUrl,
+              ...(token
+                ? { headers: { Authorization: `Bearer ${token}` } }
+                : {}),
+            }}
+            style={styles.photo}
+            contentFit="cover"
+          />
+        ) : (
+          <View style={styles.icon}>
+            <Ionicons name="construct-outline" size={20} color={colors.primary} />
+          </View>
+        )}
 
         <View style={styles.text}>
           <View style={styles.titleRow}>
             <AppText variant="bodyStrong" numberOfLines={1} style={styles.title}>
-              {machine.namaMesin}
+              {title}
             </AppText>
             <StatusPill label={status.label} tone={status.tone} />
           </View>
-          <AppText variant="caption" color={colors.textMuted}>
-            {machine.kodeMesin}
+          <AppText variant="caption" color={colors.textMuted} numberOfLines={1}>
+            {meta || machine.kodeMesin}
             {machine.division ? ` • ${machine.division.namaDivisi}` : ""}
           </AppText>
-          {machine.merkTipe ? (
-            <AppText variant="caption" color={colors.textMuted}>
-              {machine.merkTipe}
-            </AppText>
-          ) : null}
+          <AppText variant="caption" color={colors.textMuted} numberOfLines={1}>
+            {machine.barcodeCode ?? machine.kodeMesin}
+            {machine.merkTipe ? ` • ${machine.merkTipe}` : ""}
+          </AppText>
         </View>
 
         <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
@@ -70,7 +93,7 @@ export function MachineCard({
       <View style={styles.footer}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Edit mesin ${machine.namaMesin}`}
+          accessibilityLabel={`Edit mesin ${title}`}
           onPress={onPress}
           style={({ pressed }) => [styles.edit, pressed && styles.pressed]}
         >
@@ -82,7 +105,7 @@ export function MachineCard({
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Hapus mesin ${machine.namaMesin}`}
+          accessibilityLabel={`Hapus mesin ${title}`}
           disabled={deleting}
           hitSlop={6}
           onPress={onDelete}
@@ -125,6 +148,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primarySoft,
     alignItems: "center",
     justifyContent: "center",
+  },
+  photo: {
+    width: 42,
+    height: 42,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceMuted,
   },
   text: {
     flex: 1,

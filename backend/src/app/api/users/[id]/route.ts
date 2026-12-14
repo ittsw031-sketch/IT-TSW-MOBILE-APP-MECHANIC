@@ -59,6 +59,9 @@ const updateUserSchema = z
     allowLocationTracking: z
       .boolean({ error: "Izin lokasi harus berupa boolean." })
       .optional(),
+    allowDirectReport: z
+      .boolean({ error: "Izin laporan langsung harus berupa boolean." })
+      .optional(),
     isActive: z
       .boolean({ error: "Status akun harus berupa boolean." })
       .optional(),
@@ -72,6 +75,7 @@ const updateUserSchema = z
       data.divisionId !== undefined ||
       data.allowGalleryUpload !== undefined ||
       data.allowLocationTracking !== undefined ||
+      data.allowDirectReport !== undefined ||
       data.isActive !== undefined,
     { message: "Minimal satu field harus diubah." },
   );
@@ -103,6 +107,7 @@ export const PUT = apiRoute<RouteContext>(async (request, context) => {
     divisionId,
     allowGalleryUpload,
     allowLocationTracking,
+    allowDirectReport,
     isActive,
   } = parsed.data;
 
@@ -140,6 +145,9 @@ export const PUT = apiRoute<RouteContext>(async (request, context) => {
   }
   if (allowLocationTracking !== undefined) {
     updates.allowLocationTracking = allowLocationTracking;
+  }
+  if (allowDirectReport !== undefined) {
+    updates.allowDirectReport = allowDirectReport;
   }
   if (isActive !== undefined) updates.isActive = isActive;
   if (password !== undefined) {

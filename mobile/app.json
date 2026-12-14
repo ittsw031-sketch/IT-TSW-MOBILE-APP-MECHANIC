@@ -34,13 +34,23 @@
         }
       ],
       [
+        "expo-camera",
+        {
+          "cameraPermission": "TSW MECHANIC APP memerlukan akses kamera untuk memindai QR mesin.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
+      ],
+      [
         "expo-location",
         {
           "locationWhenInUsePermission": "TSW MECHANIC APP menggunakan lokasi Anda saat mengirim laporan kerja."
         }
       ],
       "expo-sharing",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      "expo-image"
     ],
     "experiments": {
       "typedRoutes": true

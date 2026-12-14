@@ -1,7 +1,15 @@
 import bcrypt from "bcryptjs";
 import { count, eq } from "drizzle-orm";
 import { db, pool } from "./index";
-import { divisions, machines, users, workReports } from "./schema";
+import {
+  divisions,
+  machinePositions,
+  machines,
+  machineTypes,
+  users,
+  workReports,
+} from "./schema";
+import { formatBarcodeCode } from "../lib/barcode";
 
 /**
  * Seed idempotent untuk `tsw_database_mekanik`.
@@ -83,6 +91,11 @@ const machineSeeds = [
     divisi: "Produksi",
     merkTipe: "Mazak Quick Turn 200",
     status: "normal" as const,
+    type: "MESIN BUBUT CNC",
+    typeCode: "MBC",
+    position: "PRODUKSI",
+    positionCode: "PROD",
+    noMesin: 1,
   },
   {
     kodeMesin: "MCH-002",
@@ -90,6 +103,11 @@ const machineSeeds = [
     divisi: "Produksi",
     merkTipe: "Haas VF-2",
     status: "normal" as const,
+    type: "MESIN MILLING",
+    typeCode: "MM",
+    position: "PRODUKSI",
+    positionCode: "PROD",
+    noMesin: 2,
   },
   {
     kodeMesin: "MCH-003",
@@ -97,6 +115,11 @@ const machineSeeds = [
     divisi: "Utility",
     merkTipe: "Atlas Copco GA 30",
     status: "maintenance" as const,
+    type: "KOMPRESOR UDARA",
+    typeCode: "KU",
+    position: "UTILITY",
+    positionCode: "UTIL",
+    noMesin: 1,
   },
   {
     kodeMesin: "MCH-004",
@@ -104,6 +127,11 @@ const machineSeeds = [
     divisi: "Utility",
     merkTipe: "Cummins C250 D5",
     status: "normal" as const,
+    type: "GENSET",
+    typeCode: "GENS",
+    position: "UTILITY",
+    positionCode: "UTIL",
+    noMesin: 2,
   },
   {
     kodeMesin: "MCH-005",
@@ -111,6 +139,11 @@ const machineSeeds = [
     divisi: "Produksi",
     merkTipe: "Bando",
     status: "rusak" as const,
+    type: "KONVEYOR",
+    typeCode: "KONV",
+    position: "PRODUKSI",
+    positionCode: "PROD",
+    noMesin: 3,
   },
   {
     kodeMesin: "MCH-006",
@@ -118,6 +151,11 @@ const machineSeeds = [
     divisi: "Maintenance",
     merkTipe: "Toyota 8FD25",
     status: "normal" as const,
+    type: "FORKLIFT",
+    typeCode: "FORK",
+    position: "MAINTENANCE",
+    positionCode: "MAIN",
+    noMesin: 1,
   },
 ];
 
@@ -221,15 +259,92 @@ async function seedUsers(divisionIds: Map<string, number>) {
 async function seedMachines(divisionIds: Map<string, number>) {
   let inserted = 0;
   let skipped = 0;
+  const types = new Map<string, { id: number; kodeType: string }>();
+  const positions = new Map<string, { id: number; kodePosition: string }>();
 
   for (const item of machineSeeds) {
+    let type = types.get(item.type);
+
+    if (!type) {
+      const [existingType] = await db
+        .select({ id: machineTypes.id, kodeType: machineTypes.kodeType })
+        .from(machineTypes)
+        .where(eq(machineTypes.namaType, item.type))
+        .limit(1);
+
+      if (existingType) {
+        type = existingType;
+      } else {
+        const [createdType] = await db
+          .insert(machineTypes)
+          .values({ kodeType: item.typeCode, namaType: item.type })
+          .$returningId();
+        type = { id: createdType.id, kodeType: item.typeCode };
+      }
+
+      types.set(item.type, type);
+    }
+
+    let position = positions.get(item.position);
+
+    if (!position) {
+      const [existingPosition] = await db
+        .select({
+          id: machinePositions.id,
+          kodePosition: machinePositions.kodePosition,
+        })
+        .from(machinePositions)
+        .where(eq(machinePositions.namaPosition, item.position))
+        .limit(1);
+
+      if (existingPosition) {
+        position = existingPosition;
+      } else {
+        const [createdPosition] = await db
+          .insert(machinePositions)
+          .values({
+            kodePosition: item.positionCode,
+            namaPosition: item.position,
+          })
+          .$returningId();
+        position = {
+          id: createdPosition.id,
+          kodePosition: item.positionCode,
+        };
+      }
+
+      positions.set(item.position, position);
+    }
+
+    const barcodeCode = formatBarcodeCode(
+      type.kodeType,
+      position.kodePosition,
+      item.noMesin,
+    );
+
     const [existing] = await db
-      .select({ id: machines.id })
+      .select({
+        id: machines.id,
+        machineTypeId: machines.machineTypeId,
+        barcodeCode: machines.barcodeCode,
+      })
       .from(machines)
       .where(eq(machines.kodeMesin, item.kodeMesin))
       .limit(1);
 
     if (existing) {
+      if (!existing.machineTypeId || !existing.barcodeCode) {
+        await db
+          .update(machines)
+          .set({
+            machineTypeId: type.id,
+            positionId: position.id,
+            noMesin: item.noMesin,
+            barcodeCode,
+          })
+          .where(eq(machines.id, existing.id));
+      }
+
       skipped += 1;
       continue;
     }
@@ -240,12 +355,16 @@ async function seedMachines(divisionIds: Map<string, number>) {
       divisionId: divisionIds.get(item.divisi) ?? null,
       merkTipe: item.merkTipe,
       status: item.status,
+      machineTypeId: type.id,
+      positionId: position.id,
+      noMesin: item.noMesin,
+      barcodeCode,
     });
 
     inserted += 1;
   }
 
-  return { inserted, skipped };
+  return { inserted, skipped, typeCount: types.size, positionCount: positions.size };
 }
 
 async function seedWorkReports() {

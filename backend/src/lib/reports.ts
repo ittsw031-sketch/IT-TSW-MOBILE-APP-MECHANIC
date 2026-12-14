@@ -7,6 +7,7 @@ import type { PhotoInputSource } from "./storage";
 
 export type ReportStatus = "draft" | "in_progress" | "selesai";
 export type PhotoSource = "camera" | "gallery" | "mixed";
+export type ScanSource = "scan" | "admin_override" | "legacy";
 
 type MachineStatus = "normal" | "rusak" | "maintenance";
 
@@ -33,6 +34,7 @@ type ReportRow = {
   latitude: string | null;
   longitude: string | null;
   status: ReportStatus;
+  scanSource: ScanSource;
   createdAt: Date | null;
   userNama: string | null;
   userNomorKaryawan: string | null;
@@ -69,6 +71,7 @@ export type ReportResponse = {
   latitude: string | null;
   longitude: string | null;
   status: ReportStatus;
+  scanSource: ScanSource;
   createdAt: Date | null;
 };
 
@@ -95,6 +98,7 @@ export const reportSelection = {
   latitude: workReports.latitude,
   longitude: workReports.longitude,
   status: workReports.status,
+  scanSource: workReports.scanSource,
   createdAt: workReports.createdAt,
   userNama: users.nama,
   userNomorKaryawan: users.nomorKaryawan,
@@ -172,6 +176,7 @@ export function toReportResponse(
     latitude: row.latitude,
     longitude: row.longitude,
     status: row.status,
+    scanSource: row.scanSource,
     createdAt: row.createdAt,
   };
 }

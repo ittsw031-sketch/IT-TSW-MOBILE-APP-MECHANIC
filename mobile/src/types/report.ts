@@ -4,8 +4,23 @@ export type ReportStatus = "draft" | "in_progress" | "selesai";
 /** Sumber foto laporan. */
 export type PhotoSource = "camera" | "gallery" | "mixed";
 
+/** Asal laporan: scan QR, ACC Admin, atau data lama. */
+export type ScanSource = "scan" | "admin_override" | "legacy";
+
 /** Status master mesin. */
 export type MachineStatus = "normal" | "rusak" | "maintenance";
+
+export type MachineTypeRef = {
+  id: number;
+  kodeType: string;
+  namaType: string;
+};
+
+export type MachinePositionRef = {
+  id: number;
+  kodePosition: string;
+  namaPosition: string;
+};
 
 /** Data mesin dari `GET /api/machines`. */
 export type Machine = {
@@ -16,6 +31,13 @@ export type Machine = {
   division: { id: number; namaDivisi: string } | null;
   merkTipe: string | null;
   status: MachineStatus;
+  machineTypeId: number | null;
+  machineType: MachineTypeRef | null;
+  positionId: number | null;
+  position: MachinePositionRef | null;
+  noMesin: number | null;
+  barcodeCode: string | null;
+  photoUrl: string | null;
   updatedAt: string | null;
 };
 
@@ -55,6 +77,7 @@ export type WorkReport = {
   latitude: string | null;
   longitude: string | null;
   status: ReportStatus;
+  scanSource: ScanSource;
   createdAt: string | null;
 };
 
@@ -69,6 +92,7 @@ export type ReportPhotoInput = {
 /** Payload yang dikirim sebagai multipart ke `POST /api/reports`. */
 export type SubmitReportInput = {
   machineId: number;
+  scanId: number | null;
   kerusakan: string;
   namaPelapor: string;
   keteranganTambahan: string | null;

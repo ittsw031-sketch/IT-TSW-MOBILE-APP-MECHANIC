@@ -50,6 +50,9 @@ const createUserSchema = z.object({
   allowLocationTracking: z
     .boolean({ error: "Izin lokasi harus berupa boolean." })
     .optional(),
+  allowDirectReport: z
+    .boolean({ error: "Izin laporan langsung harus berupa boolean." })
+    .optional(),
   isActive: z
     .boolean({ error: "Status akun harus berupa boolean." })
     .optional(),
@@ -85,6 +88,7 @@ export const POST = apiRoute(async (request) => {
     divisionId,
     allowGalleryUpload,
     allowLocationTracking,
+    allowDirectReport,
     isActive,
   } = parsed.data;
 
@@ -117,6 +121,7 @@ export const POST = apiRoute(async (request) => {
         divisionId: divisionId ?? null,
         allowGalleryUpload: allowGalleryUpload ?? false,
         allowLocationTracking: allowLocationTracking ?? true,
+        allowDirectReport: allowDirectReport ?? false,
         isActive: isActive ?? true,
       })
       .$returningId();

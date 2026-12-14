@@ -12,6 +12,7 @@ export type AdminUser = {
   division: { id: number; namaDivisi: string } | null;
   allowGalleryUpload: boolean;
   allowLocationTracking: boolean;
+  allowDirectReport: boolean;
   createdAt: string | null;
 };
 
@@ -23,6 +24,7 @@ export type CreateUserInput = {
   divisionId: number | null;
   allowGalleryUpload: boolean;
   allowLocationTracking: boolean;
+  allowDirectReport: boolean;
   isActive: boolean;
 };
 
@@ -34,6 +36,7 @@ export type UpdateUserInput = {
   divisionId?: number | null;
   allowGalleryUpload?: boolean;
   allowLocationTracking?: boolean;
+  allowDirectReport?: boolean;
   isActive?: boolean;
 };
 
@@ -51,11 +54,92 @@ export type DivisionInput = {
 };
 
 export type MachineInput = {
-  kodeMesin: string;
+  kodeMesin?: string;
   namaMesin: string;
   divisionId: number | null;
   merkTipe: string | null;
   status: MachineStatus;
+  machineTypeId?: number | null;
+  positionId?: number | null;
+  noMesin?: number | null;
+};
+
+export type MachineType = {
+  id: number;
+  kodeType: string;
+  namaType: string;
+  machineCount: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
+export type MachineTypeInput = {
+  namaType: string;
+  kodeType?: string;
+};
+
+export type MachinePosition = {
+  id: number;
+  kodePosition: string;
+  namaPosition: string;
+  machineCount: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+};
+
+export type MachinePositionInput = {
+  namaPosition: string;
+  kodePosition?: string;
+};
+
+export type MachineBulkInput = {
+  machineTypeId: number;
+  positionId: number;
+  from: number;
+  to: number;
+  divisionId?: number | null;
+  merkTipe?: string | null;
+};
+
+export type MachineBulkResult = {
+  createdCount: number;
+  skippedCount: number;
+  barcodePrefix: string;
+};
+
+/** Baris pratinjau import master mesin dari Excel. */
+export type MachineImportRow = {
+  rowKey: string;
+  rowNumber: number;
+  positionName: string;
+  machineTypeName: string;
+  totalUnits: number;
+  existingUnits: number;
+  remainingUnits: number;
+  barcodePrefix: string;
+  remark: string | null;
+  status: ImportRowStatus;
+  errors: ImportRowError[];
+};
+
+export type MachineImportPreview = {
+  fileName: string;
+  sheetName: string;
+  headerRow: number;
+  totalRows: number;
+  totalUnits: number;
+  validCount: number;
+  invalidCount: number;
+  duplicateCount: number;
+  rows: MachineImportRow[];
+};
+
+export type MachineImportConfirmResult = {
+  importedUnits: number;
+  skippedUnits: number;
+  typesCreated: number;
+  positionsCreated: number;
+  machines: { id: number; barcodeCode: string }[];
 };
 
 /** File Excel lokal yang dipilih lewat expo-document-picker. */

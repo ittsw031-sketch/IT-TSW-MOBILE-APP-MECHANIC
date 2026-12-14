@@ -5,7 +5,7 @@ import { AppText } from "./AppText";
 import { colors, radius, spacing } from "@/theme";
 import type { IoniconName } from "@/types/icon";
 
-type BannerTone = "error" | "info" | "success";
+type BannerTone = "error" | "info" | "success" | "warning";
 
 type BannerProps = {
   message: string;
@@ -34,6 +34,12 @@ const TONES: Record<
     border: colors.success,
     text: colors.success,
     icon: "checkmark-circle",
+  },
+  warning: {
+    background: colors.warningSoft,
+    border: colors.warning,
+    text: colors.warning,
+    icon: "warning",
   },
 };
 
